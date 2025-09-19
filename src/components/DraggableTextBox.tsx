@@ -1,7 +1,6 @@
 'use client';
-
-import { Rnd } from "react-rnd";
-import { StyleProps } from "./StyleEditor";
+import { Rnd } from 'react-rnd';
+import { StyleProps } from './StyleEditor';
 
 interface DraggableTextBoxProps {
   id: string;
@@ -49,7 +48,7 @@ export default function DraggableTextBox({
         );
       }}
       onClick={() => onSelect(id)}
-      className={`border-2 ${isSelected ? "border-blue-500" : "border-dashed border-gray-400"} flex items-center justify-center`}
+      className={`border-2 ${isSelected ? 'border-blue-500 ring-2 ring-blue-500' : 'border-dashed border-gray-400'} flex items-center justify-center transition-all duration-200`}
     >
       <div
         style={{
@@ -57,6 +56,7 @@ export default function DraggableTextBox({
           color: style.color,
           fontFamily: style.fontFamily,
         }}
+        className="p-2 w-full h-full text-center"
       >
         {text}
       </div>

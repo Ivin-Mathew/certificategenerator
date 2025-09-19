@@ -20,29 +20,21 @@ This application allows users to mass-generate certificates by combining a certi
 - **Certificate Generation:** Generate multiple certificates at once based on the data from the Excel file.
 - **Download Certificates:** Download the generated certificates as individual PDF files, bundled in a zip archive.
 
+### Improved User Workflow
+
+1.  **Step 1: Upload Template:** The user is first prompted to upload the certificate background image.
+2.  **Step 2: Edit & Style:** Once the template is uploaded, the main editor view appears. Here, the user can:
+    - Add new text boxes.
+    - Drag, resize, and position text boxes.
+    - Select a text box to open the style editor.
+    - In the style editor, the user can assign a unique ID (which must match a column header in the data file) and adjust font, size, and color.
+    - Upload custom fonts.
+3.  **Step 3: Upload Data:** The user then uploads the Excel data sheet.
+4.  **Step 4: Generate:** After a valid template and data file are provided, a "Generate & Download" button becomes active. Clicking this will create all certificates and download them as a single `.zip` file.
+
 ### Design and Styling
 - **Layout:** A clean, intuitive, and mobile-responsive layout.
 - **Color Palette:** A modern and visually appealing color scheme.
 - **Typography:** Expressive and readable fonts.
 - **Iconography:** Clear and meaningful icons to guide the user.
 - **Interactivity:** Smooth and responsive user interactions.
-
-## Development Plan
-
-### Current Task: Initial Setup and UI
-
-1.  **Install Dependencies:**
-    - `pdf-lib`: For creating and modifying PDF documents.
-    - `xlsx`: For parsing Excel files.
-    - `jszip`: For creating zip archives of the generated certificates.
-    - `react-color`: For providing a color picker for font colors.
-    - `react-rnd`: For creating draggable and resizable text boxes.
-2.  **Create UI Components:**
-    - **FileUploader:** A reusable component for file uploads.
-    - **CertificateEditor:** The main component that will house the certificate template and the draggable text boxes.
-    - **StyleEditor:** A sidebar or modal component for editing the style of the selected text box.
-    - **Header:** A header component with the application title and navigation.
-3.  **Implement Core UI:**
-    - Set up the main page layout with areas for uploading the certificate, data, and fonts.
-    - Display the uploaded certificate template in the `CertificateEditor`.
-    - Implement the functionality to add new text boxes to the `CertificateEditor`.
