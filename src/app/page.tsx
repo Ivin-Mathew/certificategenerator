@@ -143,7 +143,39 @@ export default function Home() {
     const templateBytes = await certificateTemplate.arrayBuffer();
 
     for (const row of excelData) {
-      const pdfDoc = await PDFDocument.load(templateBytes);
+      const pdfDoc = await PDFDocument.create();
+
+      if (certificateTemplate.type === 'application/pdf') {
+        const templatePdf = await PDFDocument.load(templateBytes);
+        const [templatePage] = await pdfDoc.copyPages(templatePdf, [0]);
+        pdfDoc.addPage(templatePage);
+      } else if (certificateTemplate.type.startsWith('image/')) {
+        let embeddedImage;
+        if (certificateTemplate.type === 'image/png') {
+          embeddedImage = await pdfDoc.embedPng(templateBytes);
+        } else if (
+          certificateTemplate.type === 'image/jpeg' ||
+          certificateTemplate.type === 'image/jpg'
+        ) {
+          embeddedImage = await pdfDoc.embedJpg(templateBytes);
+        } else {
+          alert('Unsupported image type. Please use PNG or JPEG.');
+          continue;
+        }
+
+        const { width, height } = embeddedImage.scale(1);
+        const page = pdfDoc.addPage([width, height]);
+        page.drawImage(embeddedImage, {
+          x: 0,
+          y: 0,
+          width,
+          height,
+        });
+      } else {
+        alert('Unsupported template file type.');
+        return;
+      }
+
       const page = pdfDoc.getPages()[0];
 
       for (const box of textBoxes) {
@@ -155,7 +187,7 @@ export default function Home() {
 
         page.drawText(String(row[box.id] || ''), {
           x: box.position.x,
-          y: page.getHeight() - box.position.y - box.size.height / 2, // Center vertically
+          y: page.getHeight() - box.position.y - box.size.height / 2,
           font,
           size: box.style.fontSize,
           color: rgb(
