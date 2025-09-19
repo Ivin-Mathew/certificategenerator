@@ -141,23 +141,23 @@ export default function Home() {
 
     const zip = new JSZip();
     const templateBytes = await certificateTemplate.arrayBuffer();
-
+    let index = 0;
     for (const row of excelData) {
       const pdfDoc = await PDFDocument.create();
-
+      const templateBytesCopy = templateBytes.slice(0);
       if (certificateTemplate.type === 'application/pdf') {
-        const templatePdf = await PDFDocument.load(templateBytes);
+        const templatePdf = await PDFDocument.load(templateBytesCopy);
         const [templatePage] = await pdfDoc.copyPages(templatePdf, [0]);
         pdfDoc.addPage(templatePage);
       } else if (certificateTemplate.type.startsWith('image/')) {
         let embeddedImage;
         if (certificateTemplate.type === 'image/png') {
-          embeddedImage = await pdfDoc.embedPng(templateBytes);
+          embeddedImage = await pdfDoc.embedPng(templateBytesCopy);
         } else if (
           certificateTemplate.type === 'image/jpeg' ||
           certificateTemplate.type === 'image/jpg'
         ) {
-          embeddedImage = await pdfDoc.embedJpg(templateBytes);
+          embeddedImage = await pdfDoc.embedJpg(templateBytesCopy);
         } else {
           alert('Unsupported image type. Please use PNG or JPEG.');
           continue;
@@ -199,7 +199,9 @@ export default function Home() {
       }
 
       const pdfBytes = await pdfDoc.save();
-      zip.file(`certificate-${row.name || 'download'}.pdf`, pdfBytes);
+      const name = row.Name || row.name || 'certificate';
+      zip.file(`certificate-${name}-${index}.pdf`, pdfBytes);
+      index++;
     }
 
     const zipBlob = await zip.generateAsync({ type: 'blob' });
