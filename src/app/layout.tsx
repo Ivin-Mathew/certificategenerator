@@ -52,6 +52,7 @@ export default function RootLayout({
             gtag('config', 'G-RD861RF2NN');
           `}
         </Script>
+        <meta name="google-site-verification" content="UAMsyPqXxDIkf62PNjwrnhRmOLPtmm2gc3XiQ71RKKE" />
       </head>
       <body
         className={`${geistSans.variable} ${geistMono.variable} antialiased`}
