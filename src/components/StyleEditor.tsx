@@ -7,7 +7,6 @@ import {
   Palette,
   Trash2,
   Settings,
-  CheckSquare,
 } from 'lucide-react';
 import { SketchPicker } from 'react-color';
 

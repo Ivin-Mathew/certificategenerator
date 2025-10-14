@@ -1,7 +1,7 @@
 'use client';
 
 import { useState, useEffect } from 'react';
-import { PDFDocument, rgb, StandardFonts } from 'pdf-lib';
+import { PDFDocument, rgb, StandardFonts, PDFFont } from 'pdf-lib';
 import * as XLSX from 'xlsx';
 import JSZip from 'jszip';
 import { saveAs } from 'file-saver';
@@ -26,7 +26,7 @@ interface TextBox {
 }
 
 // Helper function to calculate text position correctly
-const calculateTextPosition = (box, font, fontSize, pageHeight, rowData) => {
+const calculateTextPosition = (box: TextBox, font: PDFFont, fontSize: number, pageHeight: number, rowData: Record<string, string | number>) => {
   const text = String(rowData[box.id] || '');
   
   // Calculate text width
@@ -316,7 +316,7 @@ export default function Home() {
 
     const pdfBytes = await pdfDoc.save();
     const name = row.Name || row.name || 'preview';
-    const blob = new Blob([pdfBytes], { type: 'application/pdf' });
+    const blob = new Blob([new Uint8Array(pdfBytes)], { type: 'application/pdf' });
     saveAs(blob, `certificate-${name}-preview.pdf`);
   };
 

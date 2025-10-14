@@ -1,6 +1,4 @@
 'use client';
-import { UploadCloud } from 'lucide-react';
-
 interface FileUploaderProps {
   onFileUpload: (file: File) => void;
   title: string;
