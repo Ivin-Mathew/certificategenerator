@@ -111,7 +111,7 @@ export default function StyleEditor({
             <div className="absolute z-10 top-full mt-2">
               <SketchPicker
                 color={internalStyle.color}
-                onChange={(color) => handleStyleChange('color', color)}
+                onChange={(color) => handleStyleChange('color', color.hex)}
               />
             </div>
           )}

@@ -29,7 +29,7 @@ export default function Home() {
   const [certificateTemplate, setCertificateTemplate] = useState<File | null>(
     null
   );
-  const [excelData, setExcelData] = useState<any[]>([]);
+  const [excelData, setExcelData] = useState<Array<Record<string, string | number>>>([]);
   const [fonts, setFonts] = useState<string[]>(['Helvetica', 'Helvetica-Bold']);
   const [textBoxes, setTextBoxes] = useState<TextBox[]>([]);
   const [selectedTextBox, setSelectedTextBox] = useState<string | null>(null);
@@ -50,7 +50,7 @@ export default function Home() {
       const workbook = XLSX.read(data, { type: 'array' });
       const sheetName = workbook.SheetNames[0];
       const worksheet = workbook.Sheets[sheetName];
-      const json = XLSX.utils.sheet_to_json(worksheet);
+      const json = XLSX.utils.sheet_to_json(worksheet) as Array<Record<string, string | number>>;
       setExcelData(json);
     };
     reader.readAsArrayBuffer(file);
@@ -185,11 +185,19 @@ export default function Home() {
             : StandardFonts.Helvetica
         );
 
-        page.drawText(String(row[box.id] || ''), {
-          x: box.position.x,
-          y: page.getHeight() - box.position.y - box.size.height / 2,
+        const text = String(row[box.id] || '');
+        const fontSize = box.style.fontSize;
+        const textWidth = font.widthOfTextAtSize(text, fontSize);
+        const textHeight = font.heightAtSize(fontSize);
+        // Center horizontally and vertically in the box
+        const x = box.position.x + (box.size.width / 2) - (textWidth / 2);
+        const y = page.getHeight() - box.position.y - (box.size.height / 2) + (textHeight / 2);
+
+        page.drawText(text, {
+          x,
+          y,
           font,
-          size: box.style.fontSize,
+          size: fontSize,
           color: rgb(
             parseInt(box.style.color.slice(1, 3), 16) / 255,
             parseInt(box.style.color.slice(3, 5), 16) / 255,
@@ -210,6 +218,10 @@ export default function Home() {
 
   const selectedBox = textBoxes.find((box) => box.id === selectedTextBox);
 
+  // Preview logic: show sample data from first row if available
+  const showPreview = certificateTemplate && excelData.length > 0;
+  const previewData = excelData[0] || {};
+
   return (
     <div className="min-h-screen bg-gray-900 text-white">
       <Header />
@@ -227,6 +239,7 @@ export default function Home() {
           <div className="grid grid-cols-1 lg:grid-cols-3 gap-8">
             <div className="lg:col-span-2 space-y-6">
               <div className="relative w-full h-[600px] bg-gray-800 rounded-xl overflow-hidden shadow-2xl">
+                {/* eslint-disable-next-line @next/next/no-img-element */}
                 <img
                   src={URL.createObjectURL(certificateTemplate)}
                   alt="Certificate Template"
@@ -243,6 +256,35 @@ export default function Home() {
                     isSelected={selectedTextBox === box.id}
                   />
                 ))}
+                {/* Certificate Preview Overlay */}
+                {showPreview && (
+                  <div className="absolute inset-0 pointer-events-none">
+                    {textBoxes.map((box) => (
+                      <div
+                        key={box.id}
+                        style={{
+                          position: 'absolute',
+                          left: box.position.x,
+                          top: box.position.y,
+                          width: box.size.width,
+                          height: box.size.height,
+                          display: 'flex',
+                          alignItems: 'center',
+                          justifyContent: 'center',
+                          textAlign: 'center',
+                          fontSize: box.style.fontSize,
+                          color: box.style.color,
+                          fontFamily: box.style.fontFamily,
+                          background: 'rgba(255,255,255,0.1)',
+                          borderRadius: 8,
+                          pointerEvents: 'none',
+                        }}
+                      >
+                        {String(previewData[box.id] || '')}
+                      </div>
+                    ))}
+                  </div>
+                )}
               </div>
             </div>
             <div className="space-y-6">
