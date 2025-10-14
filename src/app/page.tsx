@@ -25,10 +25,32 @@ interface TextBox {
   style: StyleProps;
 }
 
+// Helper function to calculate text position correctly
+const calculateTextPosition = (box, font, fontSize, pageHeight, rowData) => {
+  const text = String(rowData[box.id] || '');
+  
+  // Calculate text width
+  const textWidth = font.widthOfTextAtSize(text, fontSize);
+  
+  // Get text height (pdf-lib uses this method)
+  const textHeight = font.heightAtSize(fontSize);
+  
+  // Center text horizontally and vertically within the box
+  const centerX = box.position.x + (box.size.width - textWidth) / 2;
+  const centerY = box.position.y + (box.size.height - textHeight) / 2;
+  
+  // Convert from HTML coordinates (0 at top) to PDF coordinates (0 at bottom)
+  // PDF measures from baseline, so we subtract textHeight to get the top of the text
+  const pdfY = pageHeight - centerY - textHeight;
+  
+  return { x: centerX, y: pdfY };
+};
+
 export default function Home() {
   const [certificateTemplate, setCertificateTemplate] = useState<File | null>(
     null
   );
+  const [imageDimensions, setImageDimensions] = useState<{ width: number; height: number } | null>(null);
   const [excelData, setExcelData] = useState<Array<Record<string, string | number>>>([]);
   const [fonts, setFonts] = useState<string[]>(['Helvetica', 'Helvetica-Bold']);
   const [textBoxes, setTextBoxes] = useState<TextBox[]>([]);
@@ -38,6 +60,19 @@ export default function Home() {
   useEffect(() => {
     setIsReadyToGenerate(certificateTemplate !== null && excelData.length > 0);
   }, [certificateTemplate, excelData]);
+
+  // Load image dimensions when certificateTemplate changes
+  useEffect(() => {
+    if (certificateTemplate && certificateTemplate.type.startsWith('image/')) {
+      const img = new Image();
+      img.onload = () => {
+        setImageDimensions({ width: img.naturalWidth, height: img.naturalHeight });
+      };
+      img.src = URL.createObjectURL(certificateTemplate);
+    } else {
+      setImageDimensions(null);
+    }
+  }, [certificateTemplate]);
 
   const handleCertificateUpload = (file: File) => {
     setCertificateTemplate(file);
@@ -142,9 +177,11 @@ export default function Home() {
     const zip = new JSZip();
     const templateBytes = await certificateTemplate.arrayBuffer();
     let index = 0;
+
     for (const row of excelData) {
       const pdfDoc = await PDFDocument.create();
       const templateBytesCopy = templateBytes.slice(0);
+
       if (certificateTemplate.type === 'application/pdf') {
         const templatePdf = await PDFDocument.load(templateBytesCopy);
         const [templatePage] = await pdfDoc.copyPages(templatePdf, [0]);
@@ -177,6 +214,7 @@ export default function Home() {
       }
 
       const page = pdfDoc.getPages()[0];
+      const pageHeight = page.getHeight();
 
       for (const box of textBoxes) {
         const font = await pdfDoc.embedFont(
@@ -185,19 +223,13 @@ export default function Home() {
             : StandardFonts.Helvetica
         );
 
-        const text = String(row[box.id] || '');
-        const fontSize = box.style.fontSize;
-        const textWidth = font.widthOfTextAtSize(text, fontSize);
-        const textHeight = font.heightAtSize(fontSize);
-        // Center horizontally and vertically in the box
-        const x = box.position.x + (box.size.width / 2) - (textWidth / 2);
-        const y = page.getHeight() - box.position.y - (box.size.height / 2) + (textHeight / 2);
+        const { x, y } = calculateTextPosition(box, font, box.style.fontSize, pageHeight, row);
 
-        page.drawText(text, {
+        page.drawText(String(row[box.id] || ''), {
           x,
           y,
           font,
-          size: fontSize,
+          size: box.style.fontSize,
           color: rgb(
             parseInt(box.style.color.slice(1, 3), 16) / 255,
             parseInt(box.style.color.slice(3, 5), 16) / 255,
@@ -213,7 +245,79 @@ export default function Home() {
     }
 
     const zipBlob = await zip.generateAsync({ type: 'blob' });
-    saveAs(zipBlob, 'certificates.zip');
+    saveAs(zipBlob, `certificates.zip`);
+  };
+
+  const generatePreviewCertificate = async () => {
+    if (!certificateTemplate || excelData.length === 0) {
+      alert('Please upload a certificate template and an Excel file.');
+      return;
+    }
+
+    const row = excelData[0];
+    const pdfDoc = await PDFDocument.create();
+    const templateBytes = await certificateTemplate.arrayBuffer();
+
+    if (certificateTemplate.type === 'application/pdf') {
+      const templatePdf = await PDFDocument.load(templateBytes);
+      const [templatePage] = await pdfDoc.copyPages(templatePdf, [0]);
+      pdfDoc.addPage(templatePage);
+    } else if (certificateTemplate.type.startsWith('image/')) {
+      let embeddedImage;
+      if (certificateTemplate.type === 'image/png') {
+        embeddedImage = await pdfDoc.embedPng(templateBytes);
+      } else if (
+        certificateTemplate.type === 'image/jpeg' ||
+        certificateTemplate.type === 'image/jpg'
+      ) {
+        embeddedImage = await pdfDoc.embedJpg(templateBytes);
+      } else {
+        alert('Unsupported image type. Please use PNG or JPEG.');
+        return;
+      }
+
+      const { width, height } = embeddedImage.scale(1);
+      const page = pdfDoc.addPage([width, height]);
+      page.drawImage(embeddedImage, {
+        x: 0,
+        y: 0,
+        width,
+        height,
+      });
+    } else {
+      alert('Unsupported template file type.');
+      return;
+    }
+
+    const page = pdfDoc.getPages()[0];
+    const pageHeight = page.getHeight();
+
+    for (const box of textBoxes) {
+      const font = await pdfDoc.embedFont(
+        fonts.includes(box.style.fontFamily)
+          ? box.style.fontFamily
+          : StandardFonts.Helvetica
+      );
+
+      const { x, y } = calculateTextPosition(box, font, box.style.fontSize, pageHeight, row);
+
+      page.drawText(String(row[box.id] || ''), {
+        x,
+        y,
+        font,
+        size: box.style.fontSize,
+        color: rgb(
+          parseInt(box.style.color.slice(1, 3), 16) / 255,
+          parseInt(box.style.color.slice(3, 5), 16) / 255,
+          parseInt(box.style.color.slice(5, 7), 16) / 255
+        ),
+      });
+    }
+
+    const pdfBytes = await pdfDoc.save();
+    const name = row.Name || row.name || 'preview';
+    const blob = new Blob([pdfBytes], { type: 'application/pdf' });
+    saveAs(blob, `certificate-${name}-preview.pdf`);
   };
 
   const selectedBox = textBoxes.find((box) => box.id === selectedTextBox);
@@ -221,6 +325,10 @@ export default function Home() {
   // Preview logic: show sample data from first row if available
   const showPreview = certificateTemplate && excelData.length > 0;
   const previewData = excelData[0] || {};
+
+  // Calculate scale factor for preview (to match displayed image size)
+  const containerHeight = 600; // Fixed height of the preview container
+  const scale = imageDimensions ? containerHeight / imageDimensions.height : 1;
 
   return (
     <div className="min-h-screen bg-gray-900 text-white">
@@ -264,15 +372,15 @@ export default function Home() {
                         key={box.id}
                         style={{
                           position: 'absolute',
-                          left: box.position.x,
-                          top: box.position.y,
-                          width: box.size.width,
-                          height: box.size.height,
+                          left: box.position.x * scale,
+                          top: box.position.y * scale,
+                          width: box.size.width * scale,
+                          height: box.size.height * scale,
                           display: 'flex',
                           alignItems: 'center',
                           justifyContent: 'center',
                           textAlign: 'center',
-                          fontSize: box.style.fontSize,
+                          fontSize: box.style.fontSize * scale,
                           color: box.style.color,
                           fontFamily: box.style.fontFamily,
                           background: 'rgba(255,255,255,0.1)',
@@ -329,6 +437,14 @@ export default function Home() {
               >
                 <Download className="w-6 h-6 mr-3" />
                 Generate & Download
+              </button>
+              <button
+                onClick={generatePreviewCertificate}
+                disabled={!isReadyToGenerate}
+                className={`w-full flex items-center justify-center px-4 py-3 bg-purple-600 rounded-lg font-semibold transition-all ${!isReadyToGenerate ? 'opacity-50 cursor-not-allowed' : 'hover:bg-purple-500'}`}
+              >
+                <FileText className="w-5 h-5 mr-2" />
+                Download Preview
               </button>
             </div>
           </div>
