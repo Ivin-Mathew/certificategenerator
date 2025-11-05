@@ -16,7 +16,7 @@ This project is entirely vibe coded, with various bug fixes done along the way. 
 
 ## Note
 
-04-11-2025
+04-11-2025:
 Since this is a vibe coded project, it is not perfectly functional. There are some placement issues with text when the certificates are generated, such as an offset from the position of the textbox, where the text is expected to be generated. But you can handle that by setting your own offset for the textbox in the opposite direction :)
 
 ## Getting Started
