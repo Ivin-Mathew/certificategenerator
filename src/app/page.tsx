@@ -1,455 +1,149 @@
-'use client';
-
-import { useState, useEffect } from 'react';
-import { PDFDocument, rgb, StandardFonts, PDFFont } from 'pdf-lib';
-import * as XLSX from 'xlsx';
-import JSZip from 'jszip';
-import { saveAs } from 'file-saver';
+import Link from 'next/link';
+import { Award, Zap, Upload, Download, CheckCircle } from 'lucide-react';
 import Header from '../components/Header';
-import FileUploader from '../components/FileUploader';
-import StyleEditor, { StyleProps } from '../components/StyleEditor';
-import DraggableTextBox from '../components/DraggableTextBox';
-import {
-  PlusCircle,
-  UploadCloud,
-  FileText,
-  Download,
-  Wand2,
-} from 'lucide-react';
-
-interface TextBox {
-  id: string;
-  text: string;
-  position: { x: number; y: number };
-  size: { width: number; height: number };
-  style: StyleProps;
-}
-
-// Helper function to calculate text position correctly
-const calculateTextPosition = (box: TextBox, font: PDFFont, fontSize: number, pageHeight: number, rowData: Record<string, string | number>) => {
-  const text = String(rowData[box.id] || '');
-  
-  // Calculate text width
-  const textWidth = font.widthOfTextAtSize(text, fontSize);
-  
-  // Get text height (pdf-lib uses this method)
-  const textHeight = font.heightAtSize(fontSize);
-  
-  // Center text horizontally and vertically within the box
-  const centerX = box.position.x + (box.size.width - textWidth) / 2;
-  const centerY = box.position.y + (box.size.height - textHeight) / 2;
-  
-  // Convert from HTML coordinates (0 at top) to PDF coordinates (0 at bottom)
-  // PDF measures from baseline, so we subtract textHeight to get the top of the text
-  const pdfY = pageHeight - centerY - textHeight;
-  
-  return { x: centerX, y: pdfY };
-};
 
 export default function Home() {
-  const [certificateTemplate, setCertificateTemplate] = useState<File | null>(
-    null
-  );
-  const [imageDimensions, setImageDimensions] = useState<{ width: number; height: number } | null>(null);
-  const [excelData, setExcelData] = useState<Array<Record<string, string | number>>>([]);
-  const [fonts, setFonts] = useState<string[]>(['Helvetica', 'Helvetica-Bold']);
-  const [textBoxes, setTextBoxes] = useState<TextBox[]>([]);
-  const [selectedTextBox, setSelectedTextBox] = useState<string | null>(null);
-  const [isReadyToGenerate, setIsReadyToGenerate] = useState(false);
-
-  useEffect(() => {
-    setIsReadyToGenerate(certificateTemplate !== null && excelData.length > 0);
-  }, [certificateTemplate, excelData]);
-
-  // Load image dimensions when certificateTemplate changes
-  useEffect(() => {
-    if (certificateTemplate && certificateTemplate.type.startsWith('image/')) {
-      const img = new Image();
-      img.onload = () => {
-        setImageDimensions({ width: img.naturalWidth, height: img.naturalHeight });
-      };
-      img.src = URL.createObjectURL(certificateTemplate);
-    } else {
-      setImageDimensions(null);
-    }
-  }, [certificateTemplate]);
-
-  const handleCertificateUpload = (file: File) => {
-    setCertificateTemplate(file);
-  };
-
-  const handleExcelUpload = (file: File) => {
-    const reader = new FileReader();
-    reader.onload = (e) => {
-      const data = new Uint8Array(e.target?.result as ArrayBuffer);
-      const workbook = XLSX.read(data, { type: 'array' });
-      const sheetName = workbook.SheetNames[0];
-      const worksheet = workbook.Sheets[sheetName];
-      const json = XLSX.utils.sheet_to_json(worksheet) as Array<Record<string, string | number>>;
-      setExcelData(json);
-    };
-    reader.readAsArrayBuffer(file);
-  };
-
-  const handleFontUpload = async (file: File) => {
-    const fontName = file.name.split('.')[0];
-    const fontBytes = await file.arrayBuffer();
-    const fontFace = new FontFace(fontName, fontBytes);
-    await fontFace.load();
-    document.fonts.add(fontFace);
-    setFonts((prevFonts) => [...prevFonts, fontName]);
-  };
-
-  const addTextBox = () => {
-    const newId = `textBox${textBoxes.length + 1}`;
-    setTextBoxes([
-      ...textBoxes,
-      {
-        id: newId,
-        text: 'Double-click to edit',
-        position: { x: 150, y: 150 },
-        size: { width: 250, height: 50 },
-        style: {
-          id: newId,
-          fontSize: 24,
-          color: '#000000',
-          fontFamily: 'Helvetica',
-        },
-      },
-    ]);
-  };
-
-  const handleDragStop = (id: string, x: number, y: number) => {
-    setTextBoxes(
-      textBoxes.map((box) => (box.id === id ? { ...box, position: { x, y } } : box))
-    );
-  };
-
-  const handleResizeStop = (
-    id: string,
-    x: number,
-    y: number,
-    width: number,
-    height: number
-  ) => {
-    setTextBoxes(
-      textBoxes.map((box) =>
-        box.id === id ? { ...box, position: { x, y }, size: { width, height } } : box
-      )
-    );
-  };
-
-  const handleStyleChange = (newStyle: StyleProps) => {
-    setTextBoxes(
-      textBoxes.map((box) =>
-        box.style.id === newStyle.id ? { ...box, style: newStyle } : box
-      )
-    );
-  };
-
-  const handleIdChange = (oldId: string, newId: string) => {
-    setTextBoxes(
-      textBoxes.map((box) => {
-        if (box.id === oldId) {
-          return { ...box, id: newId, style: { ...box.style, id: newId } };
-        }
-        return box;
-      })
-    );
-    if (selectedTextBox === oldId) {
-      setSelectedTextBox(newId);
-    }
-  };
-
-  const handleDeleteTextBox = (id: string) => {
-    setTextBoxes(textBoxes.filter((box) => box.id !== id));
-    if (selectedTextBox === id) {
-      setSelectedTextBox(null);
-    }
-  };
-
-  const generateCertificates = async () => {
-    if (!certificateTemplate || excelData.length === 0) {
-      alert('Please upload a certificate template and an Excel file.');
-      return;
-    }
-
-    const zip = new JSZip();
-    const templateBytes = await certificateTemplate.arrayBuffer();
-    let index = 0;
-
-    for (const row of excelData) {
-      const pdfDoc = await PDFDocument.create();
-      const templateBytesCopy = templateBytes.slice(0);
-
-      if (certificateTemplate.type === 'application/pdf') {
-        const templatePdf = await PDFDocument.load(templateBytesCopy);
-        const [templatePage] = await pdfDoc.copyPages(templatePdf, [0]);
-        pdfDoc.addPage(templatePage);
-      } else if (certificateTemplate.type.startsWith('image/')) {
-        let embeddedImage;
-        if (certificateTemplate.type === 'image/png') {
-          embeddedImage = await pdfDoc.embedPng(templateBytesCopy);
-        } else if (
-          certificateTemplate.type === 'image/jpeg' ||
-          certificateTemplate.type === 'image/jpg'
-        ) {
-          embeddedImage = await pdfDoc.embedJpg(templateBytesCopy);
-        } else {
-          alert('Unsupported image type. Please use PNG or JPEG.');
-          continue;
-        }
-
-        const { width, height } = embeddedImage.scale(1);
-        const page = pdfDoc.addPage([width, height]);
-        page.drawImage(embeddedImage, {
-          x: 0,
-          y: 0,
-          width,
-          height,
-        });
-      } else {
-        alert('Unsupported template file type.');
-        return;
-      }
-
-      const page = pdfDoc.getPages()[0];
-      const pageHeight = page.getHeight();
-
-      for (const box of textBoxes) {
-        const font = await pdfDoc.embedFont(
-          fonts.includes(box.style.fontFamily)
-            ? box.style.fontFamily
-            : StandardFonts.Helvetica
-        );
-
-        const { x, y } = calculateTextPosition(box, font, box.style.fontSize, pageHeight, row);
-
-        page.drawText(String(row[box.id] || ''), {
-          x,
-          y,
-          font,
-          size: box.style.fontSize,
-          color: rgb(
-            parseInt(box.style.color.slice(1, 3), 16) / 255,
-            parseInt(box.style.color.slice(3, 5), 16) / 255,
-            parseInt(box.style.color.slice(5, 7), 16) / 255
-          ),
-        });
-      }
-
-      const pdfBytes = await pdfDoc.save();
-      const name = row.Name || row.name || 'certificate';
-      zip.file(`certificate-${name}-${index}.pdf`, pdfBytes);
-      index++;
-    }
-
-    const zipBlob = await zip.generateAsync({ type: 'blob' });
-    saveAs(zipBlob, `certificates.zip`);
-  };
-
-  const generatePreviewCertificate = async () => {
-    if (!certificateTemplate || excelData.length === 0) {
-      alert('Please upload a certificate template and an Excel file.');
-      return;
-    }
-
-    const row = excelData[0];
-    const pdfDoc = await PDFDocument.create();
-    const templateBytes = await certificateTemplate.arrayBuffer();
-
-    if (certificateTemplate.type === 'application/pdf') {
-      const templatePdf = await PDFDocument.load(templateBytes);
-      const [templatePage] = await pdfDoc.copyPages(templatePdf, [0]);
-      pdfDoc.addPage(templatePage);
-    } else if (certificateTemplate.type.startsWith('image/')) {
-      let embeddedImage;
-      if (certificateTemplate.type === 'image/png') {
-        embeddedImage = await pdfDoc.embedPng(templateBytes);
-      } else if (
-        certificateTemplate.type === 'image/jpeg' ||
-        certificateTemplate.type === 'image/jpg'
-      ) {
-        embeddedImage = await pdfDoc.embedJpg(templateBytes);
-      } else {
-        alert('Unsupported image type. Please use PNG or JPEG.');
-        return;
-      }
-
-      const { width, height } = embeddedImage.scale(1);
-      const page = pdfDoc.addPage([width, height]);
-      page.drawImage(embeddedImage, {
-        x: 0,
-        y: 0,
-        width,
-        height,
-      });
-    } else {
-      alert('Unsupported template file type.');
-      return;
-    }
-
-    const page = pdfDoc.getPages()[0];
-    const pageHeight = page.getHeight();
-
-    for (const box of textBoxes) {
-      const font = await pdfDoc.embedFont(
-        fonts.includes(box.style.fontFamily)
-          ? box.style.fontFamily
-          : StandardFonts.Helvetica
-      );
-
-      const { x, y } = calculateTextPosition(box, font, box.style.fontSize, pageHeight, row);
-
-      page.drawText(String(row[box.id] || ''), {
-        x,
-        y,
-        font,
-        size: box.style.fontSize,
-        color: rgb(
-          parseInt(box.style.color.slice(1, 3), 16) / 255,
-          parseInt(box.style.color.slice(3, 5), 16) / 255,
-          parseInt(box.style.color.slice(5, 7), 16) / 255
-        ),
-      });
-    }
-
-    const pdfBytes = await pdfDoc.save();
-    const name = row.Name || row.name || 'preview';
-    const blob = new Blob([new Uint8Array(pdfBytes)], { type: 'application/pdf' });
-    saveAs(blob, `certificate-${name}-preview.pdf`);
-  };
-
-  const selectedBox = textBoxes.find((box) => box.id === selectedTextBox);
-
-  // Preview logic: show sample data from first row if available
-  const showPreview = certificateTemplate && excelData.length > 0;
-  const previewData = excelData[0] || {};
-
-  // Calculate scale factor for preview (to match displayed image size)
-  const containerHeight = 600; // Fixed height of the preview container
-  const scale = imageDimensions ? containerHeight / imageDimensions.height : 1;
-
   return (
     <div className="min-h-screen bg-gray-900 text-white">
       <Header />
-      <main className="p-8">
-        {!certificateTemplate ? (
-          <div className="max-w-md mx-auto step-card">
-            <FileUploader
-              onFileUpload={handleCertificateUpload}
-              title="Upload Certificate Template"
-              acceptedFileTypes=".pdf,.png,.jpg,.jpeg"
-              icon={<UploadCloud className="w-16 h-16 mx-auto" />}
-            />
+      
+      {/* Hero Section */}
+      <section className="container mx-auto px-4 py-20 text-center">
+        <h1 className="text-5xl md:text-7xl font-bold mb-6 bg-gradient-to-r from-blue-400 to-purple-600 bg-clip-text text-transparent">
+          Certificate Generator
+        </h1>
+        <p className="text-xl md:text-2xl text-gray-300 mb-8 max-w-3xl mx-auto">
+          Create professional certificates in minutes. Upload your template, add data, and generate hundreds of personalized certificates instantly.
+        </p>
+        <Link
+          href="/generator"
+          className="inline-flex items-center px-8 py-4 bg-blue-600 hover:bg-blue-500 rounded-lg text-lg font-semibold transition-colors shadow-lg"
+        >
+          <Award className="w-6 h-6 mr-2" />
+          Start Creating Now
+        </Link>
+      </section>
+
+      {/* Features Section */}
+      <section className="container mx-auto px-4 py-16">
+        <h2 className="text-4xl font-bold text-center mb-12">Why Choose Our Generator?</h2>
+        <div className="grid md:grid-cols-3 gap-8">
+          <div className="bg-gray-800 p-8 rounded-xl shadow-lg">
+            <Zap className="w-12 h-12 text-yellow-500 mb-4" />
+            <h3 className="text-2xl font-semibold mb-3">Lightning Fast</h3>
+            <p className="text-gray-400">
+              Generate hundreds of certificates in seconds. Perfect for events, workshops, and training programs.
+            </p>
           </div>
-        ) : (
-          <div className="grid grid-cols-1 lg:grid-cols-3 gap-8">
-            <div className="lg:col-span-2 space-y-6">
-              <div className="relative w-full h-[600px] bg-gray-800 rounded-xl overflow-hidden shadow-2xl">
-                {/* eslint-disable-next-line @next/next/no-img-element */}
-                <img
-                  src={URL.createObjectURL(certificateTemplate)}
-                  alt="Certificate Template"
-                  className="w-full h-full object-contain"
-                />
-                {textBoxes.map((box) => (
-                  <DraggableTextBox
-                    key={box.id}
-                    {...box}
-                    text={`{${box.id}}`}
-                    onDragStop={handleDragStop}
-                    onResizeStop={handleResizeStop}
-                    onSelect={setSelectedTextBox}
-                    isSelected={selectedTextBox === box.id}
-                  />
-                ))}
-                {/* Certificate Preview Overlay */}
-                {showPreview && (
-                  <div className="absolute inset-0 pointer-events-none">
-                    {textBoxes.map((box) => (
-                      <div
-                        key={box.id}
-                        style={{
-                          position: 'absolute',
-                          left: box.position.x * scale,
-                          top: box.position.y * scale,
-                          width: box.size.width * scale,
-                          height: box.size.height * scale,
-                          display: 'flex',
-                          alignItems: 'center',
-                          justifyContent: 'center',
-                          textAlign: 'center',
-                          fontSize: box.style.fontSize * scale,
-                          color: box.style.color,
-                          fontFamily: box.style.fontFamily,
-                          background: 'rgba(255,255,255,0.1)',
-                          borderRadius: 8,
-                          pointerEvents: 'none',
-                        }}
-                      >
-                        {String(previewData[box.id] || '')}
-                      </div>
-                    ))}
-                  </div>
-                )}
-              </div>
+          
+          <div className="bg-gray-800 p-8 rounded-xl shadow-lg">
+            <Upload className="w-12 h-12 text-green-500 mb-4" />
+            <h3 className="text-2xl font-semibold mb-3">Easy to Use</h3>
+            <p className="text-gray-400">
+              Simply upload your certificate template and Excel data file. Our intuitive interface does the rest.
+            </p>
+          </div>
+          
+          <div className="bg-gray-800 p-8 rounded-xl shadow-lg">
+            <Download className="w-12 h-12 text-blue-500 mb-4" />
+            <h3 className="text-2xl font-semibold mb-3">Bulk Download</h3>
+            <p className="text-gray-400">
+              Download all certificates in a single ZIP file. Each certificate is automatically named and organized.
+            </p>
+          </div>
+        </div>
+      </section>
+
+      {/* How It Works Section */}
+      <section className="container mx-auto px-4 py-16">
+        <h2 className="text-4xl font-bold text-center mb-12">How It Works</h2>
+        <div className="max-w-3xl mx-auto space-y-8">
+          <div className="flex items-start gap-4">
+            <div className="flex-shrink-0 w-10 h-10 bg-blue-600 rounded-full flex items-center justify-center font-bold">
+              1
             </div>
-            <div className="space-y-6">
-              <div className="step-card">
-                <button
-                  onClick={addTextBox}
-                  className="w-full flex items-center justify-center px-4 py-3 bg-green-600 rounded-lg hover:bg-green-500 transition-colors font-semibold"
-                >
-                  <PlusCircle className="w-6 h-6 mr-2" />
-                  Add Text Field
-                </button>
-              </div>
-              {selectedBox && (
-                <StyleEditor
-                  style={selectedBox.style}
-                  onStyleChange={handleStyleChange}
-                  onIdChange={handleIdChange}
-                  onDelete={handleDeleteTextBox}
-                  fonts={fonts}
-                />
-              )}
-              <div className="step-card">
-                <FileUploader
-                  onFileUpload={handleFontUpload}
-                  title="Upload Custom Font"
-                  acceptedFileTypes=".ttf,.otf"
-                  icon={<Wand2 className="w-12 h-12 mx-auto" />}
-                />
-              </div>
-              <div className="step-card">
-                <FileUploader
-                  onFileUpload={handleExcelUpload}
-                  title="Upload Data Sheet"
-                  acceptedFileTypes=".xlsx"
-                  icon={<FileText className="w-12 h-12 mx-auto" />}
-                />
-              </div>
-              <button
-                onClick={generateCertificates}
-                disabled={!isReadyToGenerate}
-                className={`w-full flex items-center justify-center px-4 py-4 bg-blue-600 rounded-lg font-bold text-lg transition-all ${!isReadyToGenerate ? 'opacity-50 cursor-not-allowed' : 'hover:bg-blue-500'}`}
-              >
-                <Download className="w-6 h-6 mr-3" />
-                Generate & Download
-              </button>
-              <button
-                onClick={generatePreviewCertificate}
-                disabled={!isReadyToGenerate}
-                className={`w-full flex items-center justify-center px-4 py-3 bg-purple-600 rounded-lg font-semibold transition-all ${!isReadyToGenerate ? 'opacity-50 cursor-not-allowed' : 'hover:bg-purple-500'}`}
-              >
-                <FileText className="w-5 h-5 mr-2" />
-                Download Preview
-              </button>
+            <div>
+              <h3 className="text-xl font-semibold mb-2">Upload Your Template</h3>
+              <p className="text-gray-400">
+                Upload your certificate design as a PDF or image file (PNG/JPEG).
+              </p>
             </div>
           </div>
-        )}
-      </main>
+          
+          <div className="flex items-start gap-4">
+            <div className="flex-shrink-0 w-10 h-10 bg-blue-600 rounded-full flex items-center justify-center font-bold">
+              2
+            </div>
+            <div>
+              <h3 className="text-xl font-semibold mb-2">Add Text Fields</h3>
+              <p className="text-gray-400">
+                Place text boxes where you want personalized information to appear. Customize fonts, sizes, and colors.
+              </p>
+            </div>
+          </div>
+          
+          <div className="flex items-start gap-4">
+            <div className="flex-shrink-0 w-10 h-10 bg-blue-600 rounded-full flex items-center justify-center font-bold">
+              3
+            </div>
+            <div>
+              <h3 className="text-xl font-semibold mb-2">Upload Data Sheet</h3>
+              <p className="text-gray-400">
+                Upload an Excel file (.xlsx) with recipient data. Column headers should match your text field names.
+              </p>
+            </div>
+          </div>
+          
+          <div className="flex items-start gap-4">
+            <div className="flex-shrink-0 w-10 h-10 bg-blue-600 rounded-full flex items-center justify-center font-bold">
+              4
+            </div>
+            <div>
+              <h3 className="text-xl font-semibold mb-2">Generate & Download</h3>
+              <p className="text-gray-400">
+                Click generate and download all your personalized certificates in a ZIP file.
+              </p>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      {/* Use Cases Section */}
+      <section className="container mx-auto px-4 py-16">
+        <h2 className="text-4xl font-bold text-center mb-12">Perfect For</h2>
+        <div className="grid md:grid-cols-2 lg:grid-cols-4 gap-6">
+          <div className="bg-gray-800 p-6 rounded-lg text-center">
+            <CheckCircle className="w-10 h-10 text-green-500 mx-auto mb-3" />
+            <h3 className="font-semibold">Educational Institutions</h3>
+          </div>
+          <div className="bg-gray-800 p-6 rounded-lg text-center">
+            <CheckCircle className="w-10 h-10 text-green-500 mx-auto mb-3" />
+            <h3 className="font-semibold">Training Programs</h3>
+          </div>
+          <div className="bg-gray-800 p-6 rounded-lg text-center">
+            <CheckCircle className="w-10 h-10 text-green-500 mx-auto mb-3" />
+            <h3 className="font-semibold">Corporate Events</h3>
+          </div>
+          <div className="bg-gray-800 p-6 rounded-lg text-center">
+            <CheckCircle className="w-10 h-10 text-green-500 mx-auto mb-3" />
+            <h3 className="font-semibold">Workshops & Seminars</h3>
+          </div>
+        </div>
+      </section>
+
+      {/* CTA Section */}
+      <section className="container mx-auto px-4 py-20 text-center">
+        <h2 className="text-4xl font-bold mb-6">Ready to Get Started?</h2>
+        <p className="text-xl text-gray-300 mb-8 max-w-2xl mx-auto">
+          Join thousands of educators and organizers who trust our certificate generator.
+        </p>
+        <Link
+          href="/generator"
+          className="inline-flex items-center px-8 py-4 bg-purple-600 hover:bg-purple-500 rounded-lg text-lg font-semibold transition-colors shadow-lg"
+        >
+          Create Your First Certificate
+        </Link>
+      </section>
     </div>
   );
 }

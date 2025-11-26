@@ -1,8 +1,8 @@
 import type { Metadata } from "next";
 import { Geist, Geist_Mono } from "next/font/google";
 import Script from "next/script";
-import "./globals.css";
 import Footer from "@/components/Footer";
+import "./globals.css";
 
 const geistSans = Geist({
   variable: "--font-geist-sans",
@@ -39,7 +39,9 @@ export default function RootLayout({
 }>) {
   return (
     <html lang="en">
-      <head>
+      <body
+        className={`${geistSans.variable} ${geistMono.variable} antialiased`}
+      >
         <Script
           src="https://www.googletagmanager.com/gtag/js?id=G-RD861RF2NN"
           strategy="afterInteractive"
@@ -52,11 +54,6 @@ export default function RootLayout({
             gtag('config', 'G-RD861RF2NN');
           `}
         </Script>
-        <meta name="google-site-verification" content="UAMsyPqXxDIkf62PNjwrnhRmOLPtmm2gc3XiQ71RKKE" />
-      </head>
-      <body
-        className={`${geistSans.variable} ${geistMono.variable} antialiased`}
-      >
         {children}
         <Footer />
       </body>
