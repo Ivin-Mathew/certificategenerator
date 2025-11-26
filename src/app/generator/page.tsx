@@ -26,24 +26,48 @@ interface TextBox {
 }
 
 // Helper function to calculate text position correctly
-const calculateTextPosition = (box: TextBox, font: PDFFont, fontSize: number, pageHeight: number, rowData: Record<string, string | number>) => {
+const calculateTextPosition = (
+  box: TextBox, 
+  font: PDFFont, 
+  fontSize: number, 
+  pageWidth: number,
+  pageHeight: number, 
+  rowData: Record<string, string | number>,
+  previewWidth: number,
+  previewHeight: number
+) => {
   const text = String(rowData[box.id] || '');
   
+  // Calculate scaling factors from preview to PDF
+  const scaleX = pageWidth / previewWidth;
+  const scaleY = pageHeight / previewHeight;
+  
+  // Scale the box position and size to PDF coordinates
+  const scaledX = box.position.x * scaleX;
+  const scaledY = box.position.y * scaleY;
+  const scaledWidth = box.size.width * scaleX;
+  const scaledHeight = box.size.height * scaleY;
+  
+  // Calculate text width
   const textWidth = font.widthOfTextAtSize(text, fontSize);
+  
+  // Get text height
   const textHeight = font.heightAtSize(fontSize);
   
-  const centerX = box.position.x + (box.size.width - textWidth) / 2;
-  const centerY = box.position.y + (box.size.height - textHeight) / 2;
+  // Center text horizontally and vertically within the scaled box
+  const centerX = scaledX + (scaledWidth - textWidth) / 2;
+  const centerY = scaledY + (scaledHeight - textHeight) / 2;
   
+  // Convert from HTML coordinates (0 at top) to PDF coordinates (0 at bottom)
   const pdfY = pageHeight - centerY - textHeight;
   
   return { x: centerX, y: pdfY };
 };
 
 export default function Generator() {
-  // ...copy all state and functions from the original page.tsx...
   const [certificateTemplate, setCertificateTemplate] = useState<File | null>(null);
   const [imageDimensions, setImageDimensions] = useState<{ width: number; height: number } | null>(null);
+  const [previewDimensions, setPreviewDimensions] = useState<{ width: number; height: number } | null>(null);
   const [excelData, setExcelData] = useState<Array<Record<string, string | number>>>([]);
   const [fonts, setFonts] = useState<string[]>(['Helvetica', 'Helvetica-Bold']);
   const [textBoxes, setTextBoxes] = useState<TextBox[]>([]);
@@ -61,8 +85,32 @@ export default function Generator() {
         setImageDimensions({ width: img.naturalWidth, height: img.naturalHeight });
       };
       img.src = URL.createObjectURL(certificateTemplate);
+    } else if (certificateTemplate && certificateTemplate.type === 'application/pdf') {
+      // For PDFs, we'll get dimensions during generation
+      setImageDimensions(null);
     } else {
       setImageDimensions(null);
+    }
+  }, [certificateTemplate]);
+
+  // Track preview container dimensions
+  useEffect(() => {
+    if (certificateTemplate) {
+      const updatePreviewDimensions = () => {
+        const img = document.querySelector('.preview-image') as HTMLImageElement;
+        if (img) {
+          setPreviewDimensions({ 
+            width: img.clientWidth, 
+            height: img.clientHeight 
+          });
+        }
+      };
+      
+      // Wait for image to load
+      setTimeout(updatePreviewDimensions, 100);
+      window.addEventListener('resize', updatePreviewDimensions);
+      
+      return () => window.removeEventListener('resize', updatePreviewDimensions);
     }
   }, [certificateTemplate]);
 
@@ -166,6 +214,11 @@ export default function Generator() {
       return;
     }
 
+    if (!previewDimensions) {
+      alert('Preview dimensions not ready. Please wait a moment and try again.');
+      return;
+    }
+
     const zip = new JSZip();
     const templateBytes = await certificateTemplate.arrayBuffer();
     let index = 0;
@@ -206,6 +259,7 @@ export default function Generator() {
       }
 
       const page = pdfDoc.getPages()[0];
+      const pageWidth = page.getWidth();
       const pageHeight = page.getHeight();
 
       for (const box of textBoxes) {
@@ -215,7 +269,16 @@ export default function Generator() {
             : StandardFonts.Helvetica
         );
 
-        const { x, y } = calculateTextPosition(box, font, box.style.fontSize, pageHeight, row);
+        const { x, y } = calculateTextPosition(
+          box, 
+          font, 
+          box.style.fontSize, 
+          pageWidth,
+          pageHeight, 
+          row,
+          previewDimensions.width,
+          previewDimensions.height
+        );
 
         page.drawText(String(row[box.id] || ''), {
           x,
@@ -243,6 +306,11 @@ export default function Generator() {
   const generatePreviewCertificate = async () => {
     if (!certificateTemplate || excelData.length === 0) {
       alert('Please upload a certificate template and an Excel file.');
+      return;
+    }
+
+    if (!previewDimensions) {
+      alert('Preview dimensions not ready. Please wait a moment and try again.');
       return;
     }
 
@@ -282,6 +350,7 @@ export default function Generator() {
     }
 
     const page = pdfDoc.getPages()[0];
+    const pageWidth = page.getWidth();
     const pageHeight = page.getHeight();
 
     for (const box of textBoxes) {
@@ -291,7 +360,16 @@ export default function Generator() {
           : StandardFonts.Helvetica
       );
 
-      const { x, y } = calculateTextPosition(box, font, box.style.fontSize, pageHeight, row);
+      const { x, y } = calculateTextPosition(
+        box, 
+        font, 
+        box.style.fontSize, 
+        pageWidth,
+        pageHeight, 
+        row,
+        previewDimensions.width,
+        previewDimensions.height
+      );
 
       page.drawText(String(row[box.id] || ''), {
         x,
@@ -338,7 +416,7 @@ export default function Generator() {
                 <img
                   src={URL.createObjectURL(certificateTemplate)}
                   alt="Certificate Template"
-                  className="w-full h-full object-contain"
+                  className="preview-image w-full h-full object-contain"
                 />
                 {textBoxes.map((box) => (
                   <DraggableTextBox
